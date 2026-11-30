@@ -82,6 +82,11 @@ api.interceptors.response.use(
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         window.location.href = '/login';
+      } else if (code === 'ACCOUNT_NOT_VERIFIED') {
+        // E-mail não confirmado: a sessão não serve; o login leva à confirmação do código.
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        window.location.href = '/login?confirmar-email=1';
       } else if (code === 'ADMIN_AREA_FORBIDDEN') {
         // As áreas mudaram com o painel aberto: avisa (uma vez só) e atualiza o menu e as rotas.
         toast.error('Suas permissões de admin foram alteradas. O painel foi atualizado.', { id: 'admin-area-forbidden' });

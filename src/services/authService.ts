@@ -9,6 +9,8 @@ interface LoginCredentials {
 interface LoginResponse {
   token: string;
   user: User;
+  // E-mail ainda não confirmado: a API recusa o acesso até confirmar o código.
+  needsEmailVerification?: boolean;
 }
 
 // O painel é só para administradores: sessão de outro papel nunca fica salva.
@@ -18,6 +20,16 @@ export const authService = {
   // Não grava nada: quem chama confere o papel e só então salva a sessão.
   login: async (credentials: LoginCredentials) => {
     const response = await api.post<LoginResponse>('/auth/login', credentials);
+    return response.data;
+  },
+
+  // Código de 6 dígitos para confirmar o e-mail (conta antiga confirmada só pelo telefone).
+  sendEmailCode: async (email: string) => {
+    await api.post('/auth/resend-email-code', { email });
+  },
+
+  confirmEmail: async (email: string, code: string) => {
+    const response = await api.post<LoginResponse>('/auth/verify-email', { email, code });
     return response.data;
   },
 
