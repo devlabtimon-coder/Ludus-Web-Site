@@ -1,7 +1,7 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff, AlertCircle } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, AlertCircle, KeyRound } from "lucide-react";
 import { useGoogleLogin } from '@react-oauth/google';
 import { GOOGLE_LOGIN_ENABLED } from '../../config/google';
 import { authService } from "../../services";
@@ -19,6 +19,63 @@ export function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false); 
+
+  // Confirmação do e-mail (conta antiga confirmada só pelo telefone).
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [info, setInfo] = useState("");
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("confirmar-email")) {
+      setInfo("Confirme seu e-mail para continuar: entre de novo e digite o código que enviaremos.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  const sendCode = async (target: string) => {
+    try {
+      await authService.sendEmailCode(target);
+      setInfo(`Enviamos um código de 6 dígitos para ${target}.`);
+    } catch (err: any) {
+      // 429: um código acabou de ser enviado.
+      if (err?.response?.status !== 429) {
+        setError(err?.response?.data?.error || "Não foi possível enviar o código. Tente reenviar.");
+      }
+    }
+    setResendIn(30);
+  };
+
+  const handleConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingEmail || loading) return;
+    const cleanCode = code.replace(/\D/g, "");
+    if (cleanCode.length !== 6) {
+      setError("Digite os 6 dígitos do código.");
+      return;
+    }
+    setError("");
+    setLoading(true);
+    try {
+      const response = await authService.confirmEmail(pendingEmail, cleanCode);
+      if (!isAdminUser(response?.user) || !response?.token) {
+        authService.logout();
+        setError("Acesso restrito. Apenas administradores têm permissão para acessar este painel.");
+        return;
+      }
+      authService.saveSession(response.token, response.user);
+      navigate('/');
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Não foi possível confirmar o código.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,6 +108,14 @@ export function LoginPage() {
         authService.logout();
         setError("Acesso restrito. Apenas administradores têm permissão para acessar este painel.");
         setLoading(false);
+        return;
+      }
+
+      if (response.needsEmailVerification) {
+        setPendingEmail(cleanedEmail);
+        setCode("");
+        setLoading(false);
+        await sendCode(cleanedEmail);
         return;
       }
 
@@ -102,7 +167,54 @@ export function LoginPage() {
               </p>
             </div>
 
+            {pendingEmail ? (
+              <form onSubmit={handleConfirm} className="space-y-4 sm:space-y-5">
+                <div className="rounded-2xl bg-[#F7F8FF] px-4 py-3 text-sm text-[#31358B]">
+                  <p className="font-bold">Confirme seu e-mail</p>
+                  <p className="mt-1 text-[#555]">{info || `Enviamos um código de 6 dígitos para ${pendingEmail}.`} Confira também o spam.</p>
+                </div>
+                <div>
+                  <label htmlFor="email-code" className="mb-1.5 sm:mb-2 block text-sm font-semibold text-[#535353]">Código</label>
+                  <div className="flex items-center rounded-2xl border border-[#dfe3f2] bg-[#fafbff] px-4 transition-all focus-within:border-[#FBBC04] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#FBBC04]/20">
+                    <KeyRound size={19} className="mr-3 text-[#7b8199] shrink-0" />
+                    <input
+                      id="email-code"
+                      value={code}
+                      onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="000000"
+                      className="h-12 sm:h-14 w-full bg-transparent text-lg tracking-[0.4em] text-[#333] outline-none placeholder:text-[#c5c9d6]"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex h-12 sm:h-14 w-full items-center justify-center rounded-2xl bg-[#31358B] text-[14px] sm:text-[15px] font-bold text-white shadow-lg shadow-[#31358B]/20 transition-all hover:bg-[#272b73] disabled:opacity-60"
+                >
+                  {loading ? <div className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" /> : 'Confirmar e entrar'}
+                </button>
+                <div className="flex items-center justify-between text-xs sm:text-sm font-semibold text-[#31358B]">
+                  <button type="button" onClick={() => { setPendingEmail(null); setError(""); setInfo(""); }} className="hover:opacity-70">
+                    Voltar
+                  </button>
+                  <button type="button" disabled={resendIn > 0} onClick={() => sendCode(pendingEmail)} className="hover:opacity-70 disabled:text-[#9ca3af]">
+                    {resendIn > 0 ? `Reenviar em ${resendIn}s` : 'Reenviar código'}
+                  </button>
+                </div>
+                {error && (
+                  <div role="alert" className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-red-600">
+                    <AlertCircle size={18} className="shrink-0" />
+                    <span className="text-xs sm:text-sm font-medium leading-tight">{error}</span>
+                  </div>
+                )}
+              </form>
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
+              {info && (
+                <div className="rounded-2xl bg-[#F7F8FF] px-4 py-3 text-xs sm:text-sm font-medium text-[#31358B]">{info}</div>
+              )}
               <div>
                 <label className="mb-1.5 sm:mb-2 block text-sm font-semibold text-[#535353]">E-mail</label>
                 <div className="flex items-center rounded-2xl border border-[#dfe3f2] bg-[#fafbff] px-4 transition-all focus-within:border-[#FBBC04] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#FBBC04]/20">
@@ -163,8 +275,9 @@ export function LoginPage() {
                 </div>
               )}
             </form>
+            )}
 
-            {GOOGLE_LOGIN_ENABLED && (
+            {GOOGLE_LOGIN_ENABLED && !pendingEmail && (
               <GoogleLoginButton
                 disabled={loading}
                 onLoadingChange={setIsGoogleLoading}
