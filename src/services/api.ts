@@ -82,7 +82,7 @@ api.interceptors.response.use(
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         window.location.href = '/login';
-      } else if (code === 'ACCOUNT_NOT_VERIFIED') {
+      } else if (code === 'EMAIL_NOT_VERIFIED' || code === 'ACCOUNT_NOT_VERIFIED') {
         // E-mail não confirmado: a sessão não serve; o login leva à confirmação do código.
         localStorage.removeItem('token');
         localStorage.removeItem('user');
